@@ -1,0 +1,25 @@
+{
+	"manifestVersion": 1,
+	"id": "study-pad-gamepad",
+	"name": "Study Pad: Two-Button Gamepad and Study Log",
+	"author": "Pranjal C",
+	"repoUrl": "https://github.com/Vaidra-PC/study-pad",
+	"supportUrl": "https://github.com/Vaidra-PC/study-pad/issues",
+	"projectUrl": "https://github.com/Vaidra-PC/study-pad",
+	"version": {
+		"major": 1,
+		"minor": 0,
+		"patch": 0
+	},
+	"theme": [],
+	"enableOnMobile": true,
+	"unlisted": true,
+	"description": "Study flashcards with a game controller: separate button setups for computer, iPad and Android, a flag-for-review button, a session timer, and a daily study log.",
+	"requestNative": false,
+	"requiredScopes": [
+		{
+			"type": "All",
+			"level": "ReadCreateModifyDelete"
+		}
+	]
+}
