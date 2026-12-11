@@ -41,8 +41,10 @@ async function onActivate(plugin: ReactRNPlugin) {
 	await plugin.app.registerWidget('padHints', WidgetLocation.QueueBelowTopBar, {
 		dimensions: { height: 'auto', width: '100%' },
 	});
-	await plugin.app.registerWidget('padSettings', WidgetLocation.Popup, {
-		dimensions: { height: 'auto', width: 720 },
+	// Settings open as a full page (pane); popups stay a fixed small height in RemNote.
+	await plugin.app.registerWidget('padSettings', WidgetLocation.Pane, {
+		dimensions: { height: 'auto', width: '100%' },
+		widgetTabTitle: 'Study Pad settings',
 	});
 
 	await plugin.app.registerCommand({
@@ -51,7 +53,7 @@ async function onActivate(plugin: ReactRNPlugin) {
 		description: 'Set up buttons separately for Computer, iPad and Android',
 		quickCode: 'pad',
 		action: async () => {
-			await plugin.widget.openPopup('padSettings');
+			await plugin.window.openWidgetInPane('padSettings');
 		},
 	});
 	await plugin.app.registerCommand({

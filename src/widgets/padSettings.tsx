@@ -179,7 +179,7 @@ function PadSettings() {
 	const active = override !== 'auto' ? (override as Profile) : detected;
 
 	return (
-		<div style={{ padding: 16, maxHeight: '80vh', overflowY: 'auto', fontSize: 14, lineHeight: 1.4 }}>
+		<div style={{ padding: 16, fontSize: 14, lineHeight: 1.4, maxWidth: 760, margin: '0 auto', height: '100%', overflowY: 'auto', boxSizing: 'border-box' }}>
 			<h2 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>Study Pad settings</h2>
 			<div style={{ opacity: 0.75, marginBottom: 12 }}>
 				This device is using <b>{PROFILE_LABEL[active]}</b> settings
