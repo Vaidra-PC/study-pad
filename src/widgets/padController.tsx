@@ -13,7 +13,8 @@ import {
 	loadProfiles,
 	MSG,
 	saveDay,
-	toggleFlag,
+	isFlagged,
+	setFlagged,
 	writeDayToLog,
 } from '../lib/runtime';
 
@@ -38,6 +39,8 @@ function PadController() {
 	const cardLoadedAt = useRef<number>(Date.now());
 	const currentCardId = useRef<string | undefined>(undefined);
 	const currentRemId = useRef<string | undefined>(undefined);
+	// Card that last set a flag: pressing Y again on that same card removes it.
+	const flaggedByCard = useRef<string | undefined>(undefined);
 	const busy = useRef(false);
 	const prevPressed = useRef<Map<number, boolean[]>>(new Map());
 
@@ -253,18 +256,24 @@ function PadController() {
 					break;
 				case 'flag': {
 					const remId = currentRemId.current ?? (await plugin.queue.getCurrentCard())?.remId;
+					const cardId = currentCardId.current ?? (await plugin.queue.getCurrentCard())?._id;
 					if (!remId) break;
-					const state = await toggleFlag(plugin, remId);
+					// Y adds a flag. Only a second press on the same card removes it, so the
+					// boxes of one image occlusion (one shared Rem) can't cancel each other out.
+					const was = await isFlagged(plugin, remId);
+					const want = !(was && cardId !== undefined && flaggedByCard.current === cardId);
+					const state = was === want ? was : await setFlagged(plugin, remId, want);
 					if (state === undefined) {
 						plugin.app.toast('Study Pad: could not flag this card');
 						break;
 					}
+					flaggedByCard.current = state ? cardId : undefined;
 					const d = await getDay();
 					day.current = recordFlag(d, remId, state);
 					await saveDay(plugin, day.current);
-					scheduleWrite();
+					await flushLog(); // write now, so a flag at the end of a session isn't lost
 					rumble(pad, 0.3);
-					plugin.app.toast(state ? '🚩 Flagged for review' : 'Flag removed');
+					plugin.app.toast(state ? (was ? '🚩 Already flagged' : '🚩 Flagged for review') : 'Flag removed');
 					break;
 				}
 				case 'ignore':

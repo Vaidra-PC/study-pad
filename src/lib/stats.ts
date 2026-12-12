@@ -153,7 +153,11 @@ export function summaryLine(day: DayStats): string {
 export function topicLines(day: DayStats): string[] {
 	return Object.entries(day.topics)
 		.sort(([, a], [, b]) => b.forgot / Math.max(1, b.reviews) - a.forgot / Math.max(1, a.reviews) || b.reviews - a.reviews)
-		.map(([name, t]) => `${name}: ${cards(t.reviews)}, ${t.forgot} forgot (${pct(t.forgot, t.reviews)})`);
+		.map(([name, t]) => topicLine(name, t));
+}
+
+export function topicLine(name: string, t: TopicStats): string {
+	return `${name}: ${cards(t.reviews)}, ${t.forgot} forgot (${pct(t.forgot, t.reviews)})`;
 }
 
 /** Topic label from a card's ancestor names (root first), e.g. "Medicine › Cardiovascular › Hypertension". */

@@ -43,8 +43,8 @@ Based on the official [RemNote Gamepad plugin](https://github.com/remnoteio/remn
 ## Permissions and data
 
 - The plugin reads cards in your queue and their parent pages (to label topics in the log).
-- It creates and edits only its own log page, its own log lines, and the flag tag. It adds the flag tag to cards you flag.
-- It deletes only the old child lines of its own log line when it rewrites today's summary.
+- It creates its own log page and the flag tag, and adds the flag tag to cards you flag (pressing flag again on the same card removes the tag).
+- **It never deletes anything** (permission level ReadCreateModify, no Delete). The log remembers the IDs of the rows it created and only ever updates those rows in place. Anything you add to the log page, under a day's line or inside its sections, is left alone. A flag you remove later stays listed, marked "flag removed".
 - Settings are stored in RemNote plugin storage. **No data leaves RemNote**: there are no network requests and no third-party services.
 
 ## Development
@@ -54,4 +54,10 @@ npm install
 npm run dev     # then in RemNote: Settings > Plugins > Build > Develop from localhost
 npm run build   # makes PluginZip.zip for upload
 npx ts-node --compiler-options '{"module":"commonjs","esModuleInterop":true}' test/logic.test.ts
+npx ts-node --compiler-options '{"module":"commonjs","esModuleInterop":true}' test/log.test.ts   # log never deletes, keeps user notes
 ```
+
+## Changes
+
+- **1.1.0:** the daily log no longer deletes and rewrites a day's rows. It tracks the rows it creates, updates only those, and keeps anything you add. Delete permission removed. Flagging fixed for image occlusion (all boxes share one Rem, so flags used to cancel out): the flag button now only adds a flag, and a second press on the same card removes it. A flag is written to the log straight away.
+- **1.0.0:** first release.

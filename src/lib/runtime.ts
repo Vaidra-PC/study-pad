@@ -1,7 +1,7 @@
 // RemNote-facing helpers shared by the widgets.
 import type { RNPlugin, RichTextInterface } from '@remnote/plugin-sdk';
 import { AllProfiles, normaliseProfiles, Profile, PROFILES, profileFromOS } from './model';
-import { DayStats, dayKeyPrefix, localDate, normaliseDay, summaryLine, topicLines } from './stats';
+import { DayStats, localDate, normaliseDay, summaryLine, topicLine } from './stats';
 
 export const KEYS = {
 	profiles: 'studypad.profiles', // synced: settings for every device type
@@ -11,6 +11,7 @@ export const KEYS = {
 	live: 'studypad.live', // session: live counters for the hint bar
 	pending: 'studypad.pendingCard', // session: card on screen, so a re-created widget can finish logging it
 	recorded: 'studypad.recorded', // session: recently logged repetitions (no double counting)
+	logRows: (date: string) => `studypad.logRows.${date}`, // local: the log Rems Study Pad created that day
 };
 
 export const MSG = {
@@ -101,18 +102,22 @@ export async function flagTagRem(plugin: RNPlugin) {
 	return getOrCreateTopLevel(plugin, name, false);
 }
 
-/** Toggle the review flag on a Rem. Returns the new state. */
-export async function toggleFlag(plugin: RNPlugin, remId: string): Promise<boolean | undefined> {
+export async function isFlagged(plugin: RNPlugin, remId: string): Promise<boolean | undefined> {
 	const tag = await flagTagRem(plugin);
-	const rem = await plugin.rem.findOne(remId);
+	const rem = await findRem(plugin, remId);
 	if (!tag || !rem) return undefined;
-	const tags = await rem.getTagRems();
-	if (tags.some((t) => t._id === tag._id)) {
-		await rem.removeTag(tag._id);
-		return false;
-	}
-	await rem.addTag(tag._id);
-	return true;
+	return (await rem.getTagRems()).some((t) => t._id === tag._id);
+}
+
+/** Add or remove the review flag (a tag; no Rem is deleted). Returns the new state. */
+export async function setFlagged(plugin: RNPlugin, remId: string, on: boolean): Promise<boolean | undefined> {
+	const tag = await flagTagRem(plugin);
+	const rem = await findRem(plugin, remId);
+	if (!tag || !rem) return undefined;
+	const has = (await rem.getTagRems()).some((t) => t._id === tag._id);
+	if (on && !has) await rem.addTag(tag._id);
+	if (!on && has) await rem.removeTag(tag._id);
+	return on;
 }
 
 export async function loadDay(plugin: RNPlugin, profile: Profile, date = localDate()): Promise<DayStats> {
@@ -124,64 +129,165 @@ export async function saveDay(plugin: RNPlugin, day: DayStats) {
 }
 
 /**
- * Write (or rewrite) this device's line for the day on the log page:
+ * Rows Study Pad has created in the log for one day on this device. The log
+ * only ever updates the Rems listed here and never deletes anything, so notes
+ * the user adds under (or between) its rows are left alone.
+ */
+export interface LogRows {
+	line?: string;
+	topics?: string;
+	forgot?: string;
+	flagged?: string;
+	topicRows: Record<string, string>; // topic name -> row Rem id
+	forgotRows: Record<string, string>; // card Rem id -> row Rem id
+	flaggedRows: Record<string, string>; // card Rem id -> row Rem id
+	flaggedState: Record<string, boolean>; // card Rem id -> flag shown as active
+}
+
+export function normaliseLogRows(raw: unknown): LogRows {
+	const r = (raw && typeof raw === 'object' ? raw : {}) as any;
+	const map = (v: unknown) => (v && typeof v === 'object' ? { ...(v as Record<string, any>) } : {});
+	const id = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+	return {
+		line: id(r.line),
+		topics: id(r.topics),
+		forgot: id(r.forgot),
+		flagged: id(r.flagged),
+		topicRows: map(r.topicRows),
+		forgotRows: map(r.forgotRows),
+		flaggedRows: map(r.flaggedRows),
+		flaggedState: map(r.flaggedState),
+	};
+}
+
+async function findRem(plugin: RNPlugin, id: string | undefined) {
+	if (!id) return undefined;
+	try {
+		return (await plugin.rem.findOne(id)) ?? undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+// One write at a time, so overlapping saves can't create duplicate rows.
+let logQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Write or update this device's line for the day on the log page:
  *   2026-12-11 · iPad / iPhone (Thu 11 Dec 2026) · 42 cards · 9 forgot (21%) · 12 min · 2 flagged
  *     By topic
  *       Medicine › Foundations › ECG interpretation: 14 cards, 5 forgot (36%)
- *     Forgot
+ *     Forgot (n)
  *       [[card]] …
- *     Flagged for review
- *       [[card]] …
+ *     Flagged for review (n)
+ *       [[card]] …   (a flag removed later stays listed, marked "flag removed")
  */
-export async function writeDayToLog(plugin: RNPlugin, day: DayStats) {
+export function writeDayToLog(plugin: RNPlugin, day: DayStats): Promise<void> {
+	const run = logQueue.then(() => writeDayToLogNow(plugin, day));
+	logQueue = run.catch(() => undefined);
+	return run;
+}
+
+async function writeDayToLogNow(plugin: RNPlugin, day: DayStats) {
 	if (!(await plugin.settings.getSetting<boolean>(SETTING.logEnabled))) return;
 	if (day.reviews === 0 && day.flaggedRemIds.length === 0) return;
 	const name = (await plugin.settings.getSetting<string>(SETTING.logName)) || 'Study Pad Log';
 	const log = await getOrCreateTopLevel(plugin, name, true);
 	if (!log) return;
 
-	const prefix = dayKeyPrefix(day);
-	let line: any;
-	for (const child of await log.getChildrenRem()) {
-		if ((await textOf(plugin, child.text)).startsWith(prefix)) {
-			line = child;
-			break;
-		}
-	}
-	if (!line) {
-		line = await plugin.rem.createRem();
-		if (!line) return;
-		await line.setParent(log._id, 0); // newest at the top
-	} else {
-		for (const c of await line.getChildrenRem()) await c.remove();
-	}
-	await line.setText(await plugin.richText.text(summaryLine(day)).value());
+	const key = KEYS.logRows(day.date);
+	const rows = normaliseLogRows(await plugin.storage.getLocal(key));
+	const save = () => plugin.storage.setLocal(key, rows);
 
-	const addChild = async (parent: any, rt: RichTextInterface, pos: number) => {
+	/** Update a row we created (only if its text changed), or create it under `parent`. */
+	const upsert = async (id: string | undefined, parent: any, rt: RichTextInterface, plain: string | undefined, pos?: number) => {
+		const existing = await findRem(plugin, id);
+		if (existing) {
+			if (plain === undefined || (await textOf(plugin, existing.text)) !== plain) await existing.setText(rt);
+			return existing;
+		}
 		const r = await plugin.rem.createRem();
 		if (!r) return undefined;
 		await r.setText(rt);
-		await r.setParent(parent._id, pos);
+		await r.setParent(parent._id, pos ?? (await parent.getChildrenRem()).length);
 		return r;
 	};
+	const text = async (s: string) => plugin.richText.text(s).value();
 
-	let pos = 0;
-	const topics = topicLines(day);
-	if (topics.length) {
-		const h = await addChild(line, await plugin.richText.text('By topic').value(), pos++);
-		let i = 0;
-		for (const t of topics) await addChild(h, await plugin.richText.text(t).value(), i++);
-	}
-	const refs = async (title: string, ids: string[]) => {
-		const live: string[] = [];
-		for (const id of ids) if (await plugin.rem.findOne(id)) live.push(id);
-		if (!live.length) return;
-		const h = await addChild(line, await plugin.richText.text(`${title} (${live.length})`).value(), pos++);
-		let i = 0;
-		for (const id of live) await addChild(h, await plugin.richText.rem(id).value(), i++);
+	// The day's line: newest at the top of the log.
+	const summary = summaryLine(day);
+	const line = await upsert(rows.line, log, await text(summary), summary, 0);
+	if (!line) return;
+	rows.line = line._id;
+	await save();
+
+	// Section headings keep their order (topics, forgot, flagged) even if one appears later.
+	const order: (keyof Pick<LogRows, 'topics' | 'forgot' | 'flagged'>)[] = ['topics', 'forgot', 'flagged'];
+	const section = async (which: 'topics' | 'forgot' | 'flagged', title: string) => {
+		let pos: number | undefined;
+		if (!(await findRem(plugin, rows[which]))) {
+			const children = await line.getChildrenRem();
+			const before = order.slice(0, order.indexOf(which)).map((k) => rows[k]).filter(Boolean);
+			const idx = children.reduce((m: number, c: any, i: number) => (before.includes(c._id) ? i : m), -1);
+			pos = idx + 1;
+		}
+		const h = await upsert(rows[which], line, await text(title), title, pos);
+		if (h) rows[which] = h._id;
+		return h;
 	};
-	await refs('Forgot', day.forgotRemIds);
-	await refs('Flagged for review', day.flaggedRemIds);
+
+	// By topic: one row per topic, updated in place.
+	const topics = Object.entries(day.topics);
+	if (topics.length) {
+		const h = await section('topics', 'By topic');
+		if (h) {
+			for (const [topic, t] of topics) {
+				const s = topicLine(topic, t);
+				const r = await upsert(rows.topicRows[topic], h, await text(s), s);
+				if (r) rows.topicRows[topic] = r._id;
+			}
+		}
+	}
+
+	// Forgot: one reference row per card, written once.
+	const forgot: string[] = [];
+	for (const id of day.forgotRemIds) if (await findRem(plugin, id)) forgot.push(id);
+	if (forgot.length) {
+		const h = await section('forgot', `Forgot (${forgot.length})`);
+		if (h) {
+			for (const id of forgot) {
+				if (await findRem(plugin, rows.forgotRows[id])) continue;
+				const r = await upsert(undefined, h, await plugin.richText.rem(id).value(), undefined);
+				if (r) rows.forgotRows[id] = r._id;
+			}
+		}
+	}
+
+	// Flagged: reference rows; a flag removed later is marked, not deleted.
+	const flagged = new Set(day.flaggedRemIds);
+	const shown: string[] = [];
+	for (const id of [...day.flaggedRemIds, ...day.unflaggedRemIds.filter((x) => rows.flaggedRows[x])]) {
+		if (!shown.includes(id) && (await findRem(plugin, id))) shown.push(id);
+	}
+	if (shown.length) {
+		const h = await section('flagged', `Flagged for review (${day.flaggedRemIds.length})`);
+		if (h) {
+			for (const id of shown) {
+				const active = flagged.has(id);
+				const row = await findRem(plugin, rows.flaggedRows[id]);
+				if (row && rows.flaggedState[id] === active) continue;
+				const rt = active
+					? await plugin.richText.rem(id).value()
+					: await plugin.richText.rem(id).text(' (flag removed)').value();
+				const r = await upsert(row?._id, h, rt, undefined);
+				if (r) {
+					rows.flaggedRows[id] = r._id;
+					rows.flaggedState[id] = active;
+				}
+			}
+		}
+	}
+	await save();
 }
 
 export function todayKey() {
