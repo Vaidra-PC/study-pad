@@ -11,7 +11,7 @@ Based on the official [RemNote Gamepad plugin](https://github.com/remnoteio/remn
 - **Setup wizard**: press the buttons you want, one at a time. It also works out whether your controller has Xbox-style or Nintendo-style letters, so the on-screen hints match what's printed on your buttons.
 - **Live tester**: shows exactly which button you pressed and what it will do.
 - **Double-press guard**: ratings are ignored for a moment (350 ms by default) after the answer appears, so one double-press can't flip and rate a card.
-- **Flag for review**: one button tags the current card (default tag "Review with Claude"). Press again to unflag. The command "Study Pad: Open flagged cards" lists them all.
+- **Flag for review**: one button tags the current card (default tag "Review with Claude"; change it in Plugin Settings). Pressing it again on the same card removes the flag. The command "Study Pad: Open flagged cards" lists them all.
 - **Hint bar and session timer**: a thin bar above the cards shows your buttons, cards done, cards forgotten and minutes, with a reminder at your session goal (10 minutes by default).
 - **Daily study log**: after each session, a summary line per device per day goes on a log page ("Study Pad Log" by default):
   - cards, forgot rate, minutes, flagged count
@@ -59,5 +59,6 @@ npx ts-node --compiler-options '{"module":"commonjs","esModuleInterop":true}' te
 
 ## Changes
 
+- **1.1.1:** listed in the plugin marketplace (was unlisted). No change to how the plugin works.
 - **1.1.0:** the daily log no longer deletes and rewrites a day's rows. It tracks the rows it creates, updates only those, and keeps anything you add. Delete permission removed. Flagging fixed for image occlusion (all boxes share one Rem, so flags used to cancel out): the flag button now only adds a flag, and a second press on the same card removes it. A flag is written to the log straight away.
 - **1.0.0:** first release.

@@ -9,11 +9,11 @@
 	"version": {
 		"major": 1,
 		"minor": 1,
-		"patch": 0
+		"patch": 1
 	},
 	"theme": [],
 	"enableOnMobile": true,
-	"unlisted": true,
+	"unlisted": false,
 	"description": "Study flashcards with a game controller: separate button setups for computer, iPad and Android, a flag-for-review button, a session timer, and a daily study log.",
 	"requestNative": false,
 	"requiredScopes": [
